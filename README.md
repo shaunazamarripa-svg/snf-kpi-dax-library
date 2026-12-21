@@ -2,6 +2,8 @@
 
 Documented, tested **DAX measures for skilled nursing operations**: census, occupancy, payer mix, admissions and outcomes, and accounts receivable. Every measure has a plain-English definition, a format string, and an expected value you can check your own model against.
 
+![AR dashboard built on these measures, synthetic data](docs/ar-dashboard.png)
+
 It runs on the fully fictional data from [synthetic-snf-data-generator](https://github.com/shaunazamarripa-svg/synthetic-snf-data-generator). No PHI, and nothing here comes from any employer's systems.
 
 ## Why this exists
@@ -51,6 +53,8 @@ All facilities, calendar 2025, seed 42:
 | Return to Hospital % | 19.5% |
 
 These are synthetic numbers for testing. Never use them as benchmarks for real operations.
+
+![Census and occupancy page, synthetic data](docs/census-dashboard.png)
 
 ## Related repos
 
