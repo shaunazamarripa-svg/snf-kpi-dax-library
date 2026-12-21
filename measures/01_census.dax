@@ -1,0 +1,63 @@
+-- =====================================================================
+-- Census and occupancy
+-- Model: see docs/model.md. Census grain = one row per facility, payer, day.
+-- Display folder: Census
+-- =====================================================================
+
+-- Description: Resident days in the selected period (one resident in-house
+-- for one day = one census day). The base measure for every census KPI.
+-- Format: #,0
+Census Days =
+SUM ( Census[Census Count] )
+
+-- Description: Calendar days in the current filter context that have census
+-- rows. Uses the Census table rather than 'Date' so future dates in the date
+-- dimension do not dilute averages.
+-- Format: #,0
+Days in Period =
+CALCULATE ( DISTINCTCOUNT ( Census[Date] ), REMOVEFILTERS ( Payer ) )
+
+-- Description: Average number of residents in-house per day.
+-- Format: #,0.0
+Average Daily Census =
+DIVIDE ( [Census Days], [Days in Period] )
+
+-- Description: Licensed beds available across the selected facilities for
+-- every day in the period. Beds are taken from the Facility dimension, not
+-- from the Census fact, so a facility with zero census still counts.
+-- Format: #,0
+Licensed Bed Days =
+VAR _days = [Days in Period]
+RETURN
+    SUMX ( VALUES ( Facility[Facility ID] ), CALCULATE ( MAX ( Facility[Licensed Beds] ) ) ) * _days
+
+-- Description: Share of licensed bed days that were occupied.
+-- Ignores the payer filter on purpose: occupancy is a facility measure, so
+-- slicing by payer should not shrink the denominator.
+-- Format: 0.0%
+Occupancy % =
+DIVIDE (
+    [Census Days],
+    CALCULATE ( [Licensed Bed Days], REMOVEFILTERS ( Payer ) )
+)
+
+-- Description: Census on the last day of the selected period. Use on cards
+-- that say "in-house today" rather than averaging across the period.
+-- Format: #,0
+Ending Census =
+VAR _last = CALCULATE ( MAX ( Census[Date] ), REMOVEFILTERS ( Payer ) )
+RETURN
+    CALCULATE ( [Census Days], Census[Date] = _last )
+
+-- Description: Occupancy for the same period one year earlier.
+-- Requires 'Date' marked as a date table.
+-- Format: 0.0%
+Occupancy % PY =
+CALCULATE ( [Occupancy %], SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+
+-- Description: Change in occupancy versus the prior year, in percentage points.
+-- Format: +0.0%;-0.0%;0.0%
+Occupancy % vs PY =
+VAR _py = [Occupancy % PY]
+RETURN
+    IF ( NOT ISBLANK ( _py ), [Occupancy %] - _py )

@@ -1,0 +1,112 @@
+-- =====================================================================
+-- Billing, collections and accounts receivable
+-- Relationships: Invoice[Invoice Date] -> 'Date'[Date] (active)
+--                Invoice[Paid Date]    -> 'Date'[Date] (inactive)
+-- 'Aging Bucket' is a disconnected table (see docs/model.md).
+-- Display folder: AR
+-- =====================================================================
+
+-- Description: Amount billed on invoices dated in the period.
+-- Format: $#,0
+Billed Amount =
+SUM ( Invoice[Billed Amount] )
+
+-- Description: Cash received in the period, by paid date.
+-- Format: $#,0
+Cash Collected =
+CALCULATE (
+    SUM ( Invoice[Paid Amount] ),
+    USERELATIONSHIP ( Invoice[Paid Date], 'Date'[Date] )
+)
+
+-- Description: Cash collected on invoices billed in the period, divided by
+-- the amount billed. Measures payer performance on a cohort basis.
+-- Format: 0.0%
+Collection Rate =
+DIVIDE ( SUM ( Invoice[Paid Amount] ), [Billed Amount] )
+
+-- Description: The "as of" date for every AR measure: the last date in the
+-- current date filter. Selecting December 2025 means "AR at 31 Dec 2025".
+-- Format: yyyy-mm-dd
+AR As Of Date =
+MAX ( 'Date'[Date] )
+
+-- Description: Outstanding balance at the as-of date. An invoice counts if it
+-- was billed on or before the as-of date; its payment counts only if it was
+-- received on or before that date. Short-paid balances stay in AR.
+-- Format: $#,0
+AR Balance =
+VAR _asOf = [AR As Of Date]
+RETURN
+    CALCULATE (
+        SUMX (
+            Invoice,
+            Invoice[Billed Amount]
+                - IF ( Invoice[Paid Date] <= _asOf && NOT ISBLANK ( Invoice[Paid Date] ), Invoice[Paid Amount], 0 )
+        ),
+        REMOVEFILTERS ( 'Date' ),
+        Invoice[Invoice Date] <= _asOf
+    )
+
+-- Description: AR balance in each aging bucket (days since invoice date at
+-- the as-of date). Put 'Aging Bucket'[Bucket] on the axis.
+-- Format: $#,0
+AR Balance by Age =
+VAR _asOf = [AR As Of Date]
+VAR _min = MIN ( 'Aging Bucket'[Min Days] )
+VAR _max = MAX ( 'Aging Bucket'[Max Days] )
+RETURN
+    CALCULATE (
+        SUMX (
+            Invoice,
+            VAR _age = _asOf - Invoice[Invoice Date]
+            RETURN
+                IF (
+                    _age >= _min && _age <= _max,
+                    Invoice[Billed Amount]
+                        - IF ( Invoice[Paid Date] <= _asOf && NOT ISBLANK ( Invoice[Paid Date] ), Invoice[Paid Amount], 0 )
+                )
+        ),
+        REMOVEFILTERS ( 'Date' ),
+        Invoice[Invoice Date] <= _asOf
+    )
+
+-- Description: Share of AR older than 90 days at the as-of date.
+-- Format: 0.0%
+AR Over 90 % =
+DIVIDE (
+    CALCULATE ( [AR Balance by Age], 'Aging Bucket'[Min Days] >= 91 ),
+    [AR Balance]
+)
+
+-- Description: Days in AR = AR balance / average daily billing over the 90
+-- days ending at the as-of date. Lower is better.
+-- Format: #,0.0
+Days in AR =
+VAR _asOf = [AR As Of Date]
+VAR _billed90 =
+    CALCULATE (
+        [Billed Amount],
+        REMOVEFILTERS ( 'Date' ),
+        DATESBETWEEN ( 'Date'[Date], _asOf - 89, _asOf )
+    )
+RETURN
+    DIVIDE ( [AR Balance], DIVIDE ( _billed90, 90 ) )
+
+-- Description: Number of invoices still carrying a balance at the as-of date.
+-- Format: #,0
+Open Invoices =
+VAR _asOf = [AR As Of Date]
+RETURN
+    CALCULATE (
+        COUNTROWS (
+            FILTER (
+                Invoice,
+                ISBLANK ( Invoice[Paid Date] )
+                    || Invoice[Paid Date] > _asOf
+                    || Invoice[Paid Amount] < Invoice[Billed Amount]
+            )
+        ),
+        REMOVEFILTERS ( 'Date' ),
+        Invoice[Invoice Date] <= _asOf
+    )

@@ -1,0 +1,52 @@
+-- =====================================================================
+-- Payer mix and skilled mix
+-- Display folder: Payer Mix
+-- =====================================================================
+
+-- Description: Share of census days paid by the payer(s) in context,
+-- out of all payers for the same facilities and period.
+-- Format: 0.0%
+Payer Mix % =
+DIVIDE ( [Census Days], CALCULATE ( [Census Days], REMOVEFILTERS ( Payer ) ) )
+
+-- Description: Share of census days under Medicare Part A or Medicare
+-- Advantage. Skilled mix drives revenue per day in a skilled nursing facility.
+-- Format: 0.0%
+Skilled Mix % =
+DIVIDE (
+    CALCULATE (
+        [Census Days],
+        KEEPFILTERS ( Payer[Payer Category] IN { "Medicare", "Medicare Advantage" } )
+    ),
+    CALCULATE ( [Census Days], REMOVEFILTERS ( Payer ) )
+)
+
+-- Description: Share of census days under Medicaid.
+-- Format: 0.0%
+Medicaid Mix % =
+DIVIDE (
+    CALCULATE ( [Census Days], KEEPFILTERS ( Payer[Payer Category] = "Medicaid" ) ),
+    CALCULATE ( [Census Days], REMOVEFILTERS ( Payer ) )
+)
+
+-- Description: Average daily census for skilled payers only.
+-- Format: #,0.0
+Skilled Average Daily Census =
+CALCULATE (
+    [Average Daily Census],
+    KEEPFILTERS ( Payer[Payer Category] IN { "Medicare", "Medicare Advantage" } )
+)
+
+-- Description: Census days valued at each payer's illustrative daily rate.
+-- The rates in the synthetic data are NOT real reimbursement rates.
+-- Format: $#,0
+Estimated Census Revenue =
+SUMX (
+    VALUES ( Payer[Payer ID] ),
+    [Census Days] * CALCULATE ( MAX ( Payer[Daily Rate] ) )
+)
+
+-- Description: Estimated revenue per census day across the payer mix.
+-- Format: $#,0.00
+Revenue per Patient Day =
+DIVIDE ( [Estimated Census Revenue], [Census Days] )

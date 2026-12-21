@@ -1,0 +1,94 @@
+-- =====================================================================
+-- Admissions, discharges, length of stay and outcomes
+-- Relationships: Stay[Admit Date] -> 'Date'[Date] (active)
+--                Stay[Discharge Date] -> 'Date'[Date] (inactive)
+-- Display folder: Stays
+-- =====================================================================
+
+-- Description: Stays admitted in the period.
+-- Format: #,0
+Admissions =
+COUNTROWS ( Stay )
+
+-- Description: Stays discharged in the period (uses the inactive
+-- discharge-date relationship). Stays still in-house are excluded.
+-- Format: #,0
+Discharges =
+CALCULATE (
+    COUNTROWS ( Stay ),
+    USERELATIONSHIP ( Stay[Discharge Date], 'Date'[Date] ),
+    NOT ISBLANK ( Stay[Discharge Date] )
+)
+
+-- Description: Admissions minus discharges. Positive = census building.
+-- Format: +#,0;-#,0;0
+Net Admissions =
+[Admissions] - [Discharges]
+
+-- Description: Average length of stay, in days, for stays DISCHARGED in the
+-- period. Measuring on discharge avoids counting open stays as short.
+-- Format: #,0.0
+Average Length of Stay =
+CALCULATE (
+    AVERAGEX ( Stay, Stay[Discharge Date] - Stay[Admit Date] ),
+    USERELATIONSHIP ( Stay[Discharge Date], 'Date'[Date] ),
+    NOT ISBLANK ( Stay[Discharge Date] )
+)
+
+-- Description: Average length of stay for short-stay (rehab) discharges.
+-- Format: #,0.0
+Short-Stay ALOS =
+CALCULATE ( [Average Length of Stay], Stay[Stay Type] = "short" )
+
+-- Description: Share of discharges that went back to an acute hospital.
+-- A leading indicator for hospital partners and value-based contracts.
+-- Format: 0.0%
+Return to Hospital % =
+DIVIDE (
+    CALCULATE ( [Discharges], Stay[Discharge Disposition] = "Hospital Readmission" ),
+    [Discharges]
+)
+
+-- Description: Share of discharges that went home or to the community.
+-- Format: 0.0%
+Discharge to Community % =
+DIVIDE (
+    CALCULATE ( [Discharges], Stay[Discharge Disposition] IN { "Home", "Assisted Living" } ),
+    [Discharges]
+)
+
+-- Description: Admissions where the same resident was discharged from any
+-- facility in the prior 30 days. Evaluated row by row, so keep the visual
+-- grain at month or higher on large models.
+-- Format: #,0
+Readmissions within 30 Days =
+VAR _admits =
+    ADDCOLUMNS (
+        Stay,
+        "@PriorDischarge",
+            VAR _res = Stay[Resident ID]
+            VAR _admit = Stay[Admit Date]
+            RETURN
+                CALCULATE (
+                    MAX ( Stay[Discharge Date] ),
+                    REMOVEFILTERS ( Stay ),
+                    REMOVEFILTERS ( 'Date' ),
+                    REMOVEFILTERS ( Facility ),
+                    Stay[Resident ID] = _res,
+                    Stay[Discharge Date] <= _admit,
+                    NOT ISBLANK ( Stay[Discharge Date] )
+                )
+    )
+RETURN
+    COUNTROWS (
+        FILTER (
+            _admits,
+            NOT ISBLANK ( [@PriorDischarge] )
+                && Stay[Admit Date] - [@PriorDischarge] <= 30
+        )
+    )
+
+-- Description: 30-day readmissions as a share of admissions.
+-- Format: 0.0%
+Readmission Rate 30 Day =
+DIVIDE ( [Readmissions within 30 Days], [Admissions] )
